@@ -14,6 +14,9 @@ from .workbook import build_pack
 from .concepts import calculate
 from .review import review_snapshot, review_action, record_activity
 from .challenges import labs_snapshot, lab_action
+from .workspace import preferences, set_preferences
+from .assistant import assistant_snapshot, assistant_action
+from .studios import studio_manifest, studio_action
 
 ROOT=Path(__file__).resolve().parent
 
@@ -57,7 +60,7 @@ def lesson_action(store,lesson_id,body):
     return {'result':result,'state':state}
 
 class Handler(BaseHTTPRequestHandler):
-    server_version='Rooted/1.1'
+    server_version='Rooted/1.2'
     def log_message(self,format,*args):
         if self.server.verbose: super().log_message(format,*args)
     def send(self,value,status=200,kind='application/json; charset=utf-8'):
@@ -68,9 +71,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control','no-store')
         self.send_header('Referrer-Policy','same-origin')
         self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
-        self.end_headers(); self.wfile.write(data)
+        self.end_headers()
+        if self.command!='HEAD': self.wfile.write(data)
     def do_GET(self):
         path=unquote(urlparse(self.path).path)
+        if path=='/api/preferences': return self.send(preferences(self.server.store))
+        if path=='/api/assistant': return self.send(assistant_snapshot(self.server.store))
+        if path=='/api/studios': return self.send(studio_manifest())
         if path=='/api/course': return self.send(public_curriculum())
         if path=='/api/review':
             try: return self.send(review_snapshot(self.server.store,module=parse_qs(urlparse(self.path).query).get('module',[None])[0]))
@@ -79,7 +86,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/progress': return self.send(self.server.store.all())
         if path=='/api/practice-pack': return self.send(build_pack(),kind='application/zip')
         if path=='/api/reference': return self.send(json.loads((ROOT/'reference.json').read_text()))
-        if path=='/api/export': return self.send(dict(format='rooted-progress-v1',progress=self.server.store.all(full=True),study=review_snapshot(self.server.store),lab_studio=labs_snapshot(self.server.store)))
+        if path=='/api/export': return self.send(dict(format='rooted-progress-v1',progress=self.server.store.all(full=True),study=review_snapshot(self.server.store),lab_studio=labs_snapshot(self.server.store),preferences=preferences(self.server.store),assistant=assistant_snapshot(self.server.store)))
         if path.startswith('/api/lesson/'):
             lid=path.removeprefix('/api/lesson/')
             return self.send(self.server.store.get(lid)) if lid in BY_ID else self.send({'error':'Unknown lesson'},404)
@@ -88,19 +95,24 @@ class Handler(BaseHTTPRequestHandler):
         file=(ROOT/'static'/name).resolve()
         if not file.is_relative_to(ROOT/'static') or not file.is_file(): return self.send({'error':'Not found'},404)
         return self.send(file.read_bytes(),kind=mimetypes.guess_type(file)[0] or 'application/octet-stream')
+    def do_HEAD(self):
+        return self.do_GET()
     def do_POST(self):
         # Custom header + JSON + no CORS defeats cross-origin form/fetch writes.
         if self.headers.get('X-Rooted-Client')!='1' or self.headers.get_content_type()!='application/json': return self.send({'error':'Use the local application interface'},403)
         origin=self.headers.get('Origin')
         if origin and urlparse(origin).netloc!=self.headers.get('Host'): return self.send({'error':'Cross-origin writes are not allowed'},403)
         path=unquote(urlparse(self.path).path)
-        if not path.startswith('/api/lesson/') and path not in ('/api/tools','/api/review','/api/labs'): return self.send({'error':'Not found'},404)
+        if not path.startswith('/api/lesson/') and path not in ('/api/tools','/api/review','/api/labs','/api/preferences','/api/assistant','/api/studios'): return self.send({'error':'Not found'},404)
         try:
             length=int(self.headers.get('Content-Length','0'))
             if not 0<length<=30000: raise ValueError('Request too large or empty')
             body=json.loads(self.rfile.read(length))
             if not isinstance(body,dict): raise ValueError('Expected a JSON object')
-            if path=='/api/tools': response=calculate(body)
+            if path=='/api/preferences': response=set_preferences(self.server.store,body)
+            elif path=='/api/assistant': response=assistant_action(self.server.store,body)
+            elif path=='/api/studios': response=studio_action(body)
+            elif path=='/api/tools': response=calculate(body)
             elif path=='/api/review': response=review_action(self.server.store,body)
             elif path=='/api/labs':
                 response=lab_action(self.server.store,body)

@@ -24,7 +24,36 @@ rooted --open
 
 The direct source command requires no installation or downloaded packages. Virtual environments and installation can require distribution-specific Python packages. The application also runs on macOS or Windows with a suitable Python version, but real practice worksheets target Linux.
 
-## The study workspace in 1.1
+## The learning lab in 1.2
+
+The new workspace uses **Terminal charcoal** (a dark slate/mint palette) by default, with **Daylight slate** and 16/18/20px reading sizes available in the header. Preferences are saved in the same local learner database. A compact sidebar, contextual assistant button, and Ctrl/Command-K command menu make navigation and command lookup easier.
+
+**Rooted assistant** is a local course companion. Its default **Offline course coach** is deterministic, not a generative model: it retrieves authored material, explains distinctions, breaks down supported commands, suggests a study plan from saved work, and gives progressive nudges based on the selected lesson or Lab Studio mission. Replies link back to their sources. It does not execute suggested commands, inspect a real host, award proficiency, or claim institutional affiliation. It admits when the course does not support an answer.
+
+The conversation is saved locally, bounded to the most recent 24 messages. Clearing it removes only that conversation, including pending replies; notes, progress and lab data stay intact. Use **Ask about this lesson**, **Ask for coaching**, or the floating **Ask Rooted** button to provide context.
+
+**Interactive studios** provide formative experiments beyond reference tables:
+
+- **Permission workbench:** toggle the nine basic mode bits, predict the octal mode and compare file versus directory meanings.
+- **Pipeline workbench:** edit a small input stream, select literal grep/sort/uniq/count stages, predict the line count and inspect each stage's exact input/output. Compare terminal output with redirection into a virtual file.
+- **Packet journey:** choose a scenario, predict the failing layer and inspect DNS, TCP, TLS and HTTP stages. Certificate errors, connection refusal and HTTP 404 have distinct explanations.
+
+Predictions are a learning device: wrong answers reveal the complete explanation and do not block exploration. Models are deliberately bounded and synthetic; they do not run host commands or send traffic. These exercises are not a proficiency certification.
+
+### Optional local generative AI
+
+The default assistant needs no model, key or network service. If you separately run **Ollama** with an already installed model on the same computer as Rooted, opt in when starting the app:
+
+```bash
+# Replace YOUR_INSTALLED_MODEL with the exact name in your local Ollama installation.
+ROOTED_OLLAMA_MODEL=YOUR_INSTALLED_MODEL python3 -m rooted.app --open
+```
+
+The default service base URL is `http://127.0.0.1:11434`. Set `ROOTED_OLLAMA_URL` only for another loopback HTTP(S) service address. Non-loopback hosts, credentials, paths, proxies and redirects are rejected. Rooted does not install Ollama or download a model. No external paid API is required.
+
+Only the current question and relevant course/selected lab excerpts are sent. Saved notes and conversation history are excluded. Responses are size/time bounded, labeled as generated and require verification; source links identify grounding material rather than proving every generated claim. A model failure produces an explicit offline fallback. Local-model transport is covered by mocked tests; a real model is not bundled or required.
+
+## Daily study and Lab Studio
 
 Rooted now opens to **Today**, a personal study page with a daily recall goal, a seven-day activity view and a clear remember → understand → apply path. The original course dashboard is available through **Course overview**. Existing lessons, notes, bookmarks and earned completion are retained when the new app opens your existing database.
 
@@ -105,7 +134,7 @@ Default data location:
 ${XDG_DATA_HOME:-~/.local/share}/rooted/progress.sqlite3
 ```
 
-No learner data goes to GitHub. Use **Export my progress** for a JSON snapshot of notes, results, review summaries and virtual workspaces. The exported review summary is not a complete database restore image. This version does not import JSON. To preserve and restore a usable database, stop the app, copy the entire data directory, and launch with that directory:
+No learner data goes to GitHub. Use **Export my progress** for a JSON snapshot of notes, results, review summaries, assistant conversation, appearance settings and virtual workspaces. The exported review summary is not a complete database restore image. This version does not import JSON. To preserve and restore a usable database, stop the app, copy the entire data directory, and launch with that directory:
 
 ```bash
 python3 -m rooted.app --data-dir /path/to/restored/rooted --open
@@ -130,9 +159,10 @@ Optional browser check, with Playwright and either system Chromium or Playwright
 ```bash
 python3 tests/browser_check.py
 python3 tests/browser_premium_check.py
+python3 tests/browser_academy_check.py
 ```
 
-It checks lesson completion, lab persistence after reload, note escaping, bookmarks, searches, glossary, the original guide and a 390-pixel mobile layout. The premium browser suite also checks Today preferences, persistent recall ratings, mission feedback/hints/reset, external links and mobile layouts. These tooling dependencies are not application requirements.
+It checks lesson completion, lab persistence after reload, note escaping, bookmarks, searches, glossary, the original guide and a 390-pixel mobile layout. The premium browser suite also checks Today preferences, persistent recall ratings, mission feedback/hints/reset, external links and mobile layouts. The academy suite additionally checks both color palettes, larger text, the command menu, cited assistant replies and context, conversation clearing, and all three studios. These tooling dependencies are not application requirements.
 
 ## Source map
 
@@ -142,6 +172,9 @@ rooted/curriculum.py         Authored eight-module course and questions
 rooted/simulator.py          Virtual terminal and synthetic fixtures
 rooted/storage.py            Transactional SQLite persistence
 rooted/review.py             Recall scheduling, preferences and activity
+rooted/assistant.py          Course coach and optional loopback Ollama
+rooted/studios.py            Bounded interactive learning models
+rooted/workspace.py          Reading and appearance preferences
 rooted/challenges.py         Outcome-checked Lab Studio missions
 rooted/workbook.py           Downloadable real-practice pack
 rooted/concepts.py           Python concept calculators
