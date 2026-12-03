@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import tempfile
+import os
 import shutil
 import threading
 from playwright.sync_api import sync_playwright
@@ -20,11 +21,13 @@ with tempfile.TemporaryDirectory() as directory:
             browser=p.chromium.launch(headless=True,executable_path=shutil.which("chromium"))
             page=browser.new_page(viewport={'width':1440,'height':1100},device_scale_factor=1)
             errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
-            page.goto(base);page.get_by_role('heading',name='Make yourself at home in Linux.').wait_for()
+            page.goto(base+'/#/overview');page.get_by_role('heading',name='Make yourself at home in Linux.').wait_for()
             assert page.locator('.module-card').count()==8
-            screenshot=Path('/workspace/rooted-overview.png')
+            artifacts=Path(os.environ.get('ROOTED_SCREENSHOT_DIR', '/workspace' if Path('/workspace').exists() else str(Path.cwd()/'browser-artifacts')))
+            artifacts.mkdir(parents=True,exist_ok=True)
+            screenshot=artifacts/'rooted-overview.png'
             page.screenshot(path=str(screenshot),full_page=True)
-            page.screenshot(path="/workspace/rooted-preview.png",full_page=False)
+            page.screenshot(path=str(artifacts/"rooted-preview.png"),full_page=False)
             page.get_by_role('link',name='Begin your journey').click()
             page.get_by_role('heading',name='Meet your operating system').wait_for()
             page.get_by_role('button',name='Save for later').click()
@@ -66,12 +69,12 @@ with tempfile.TemporaryDirectory() as directory:
             page.get_by_role('button',name='Explore this input').click()
             page.get_by_role('cell',name='192.0.2.2/31',exact=True).wait_for()
             page.goto(base+'/#/tools/hash');page.get_by_role('heading',name='Small input change, different fingerprint').wait_for()
-            page.goto(base+'/#/dashboard');page.get_by_role('heading',name='Make yourself at home in Linux.').wait_for()
+            page.goto(base+'/#/overview');page.get_by_role('heading',name='Make yourself at home in Linux.').wait_for()
             with page.expect_download() as download:
                 page.get_by_role('link',name='Download VM practice pack').click()
             assert download.value.suggested_filename=='rooted-linux-practice.zip'
             page.goto(base+'/original-guide.html');page.locator('#cmdlist .tile').first.wait_for();assert page.locator('#cmdlist .tile').count()==104
-            page.goto(base+'/#/dashboard');page.get_by_role('heading',name='Make yourself at home in Linux.').wait_for()
+            page.goto(base+'/#/overview');page.get_by_role('heading',name='Make yourself at home in Linux.').wait_for()
             page.set_viewport_size({'width':390,'height':844})
             assert page.evaluate('() => document.documentElement.scrollWidth<=window.innerWidth')
             page.get_by_role('button',name='Toggle navigation').click();assert 'menu-open' in page.locator('body').get_attribute('class')

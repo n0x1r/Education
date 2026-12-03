@@ -24,6 +24,18 @@ rooted --open
 
 The direct source command requires no installation or downloaded packages. Virtual environments and installation can require distribution-specific Python packages. The application also runs on macOS or Windows with a suitable Python version, but real practice worksheets target Linux.
 
+## The study workspace in 1.1
+
+Rooted now opens to **Today**, a personal study page with a daily recall goal, a seven-day activity view and a clear remember → understand → apply path. The original course dashboard is available through **Course overview**. Existing lessons, notes, bookmarks and earned completion are retained when the new app opens your existing database.
+
+**Spaced review** turns the 112 authored questions into recall cards. Try an answer before revealing it, then rate Again, Hard, Good or Easy. Again returns in ten minutes; remembered cards are scheduled on later days (initial Good: one day; initial Easy: four days). This simple, explainable schedule is saved in SQLite. New cards favor completed lessons before unfamiliar content, and due cards come first. Module-specific review links are available within lessons.
+
+Set a goal of **5, 10 or 15 distinct cards** and choose an activity timezone on Today. The goal counts unique cards; repeat attempts do not inflate it. Streaks come only from recorded review or newly earned lesson/lab completions. Existing historical work is preserved without inventing past activity. Recall ratings are self-assessment and do not grant course completion or claim measured mastery.
+
+**Lab Studio** adds an independent scratch terminal and eight outcome-checked missions. Each mission keeps its own files/history and checks the resulting content, paths, mode bits, hashes or Git snapshots. Equivalent solutions are accepted. Hints progress from a clue to an approach to a worked solution, and unmet outcomes include specific feedback. Its current solved state reflects current files; a reset clears that mission only. Completing a mission is separate from the guided lesson certificate.
+
+**Focus mode** gives lessons more reading space; Escape returns to the normal layout. Each lesson includes a short recall prompt and links to the concept tools, spaced review and Lab Studio.
+
 ## What is included
 
 - **56 lessons:** six core lessons and one capstone mission in each module.
@@ -65,7 +77,7 @@ The built-in terminal is a **bounded Python simulation**, not Bash or a host ter
 
 Supported features include navigation, basic file mutations, readers, grep, sorting, simple field selection, stdout pipes, text redirection, simple variables, hashes, numeric modes, a Git teaching model and curated script demonstrations. Full Bash parsing, job control, descriptor duplication, arbitrary Python/Bash execution, package installation and live network captures require the independent VM exercises. Flags and metadata behavior are a teaching subset of real GNU/Linux tools; timestamps are fixed fixtures.
 
-From Overview, select **Download VM practice pack**. Extract it into a fresh VM directory and read its README. Its `analyze.py` is actual runnable Python: it inventories stable practice files, hashes bytes, summarizes a UTF-8 log and creates a JSON report. It skips symlinks, reports file-read failures, refuses overwrites by default and protects existing input files. It is not a validated forensic acquisition tool; concurrent input changes and adversarial filesystem races are outside its guarantees.
+From **Lab Studio** or **Course overview**, select **Download VM practice pack**. Extract it into a fresh VM directory and read its README. Its `analyze.py` is actual runnable Python: it inventories stable practice files, hashes bytes, summarizes a UTF-8 log and creates a JSON report. It skips symlinks, reports file-read failures, refuses overwrites by default and protects existing input files. It is not a validated forensic acquisition tool; concurrent input changes and adversarial filesystem races are outside its guarantees.
 
 ```bash
 # Inside the extracted rooted-practice directory:
@@ -75,6 +87,16 @@ cat report.json
 
 The simulator's items named `photo.jpg`, `sample.pcap` and `sample.tar` are text fixtures, not binary media. The real practice pack omits them. Use trusted training samples for real EXIF, PCAP and archive tools. Package-manager examples target Debian/Ubuntu; service examples assume systemd. Adapt commands to your distribution and disposable paths.
 
+### Real Linux destinations
+
+Lab Studio links to independent services; Rooted does not launch sessions automatically or track their completion:
+
+- [Killercoda Ubuntu Playground](https://killercoda.com/playgrounds/scenario/ubuntu): real browser Ubuntu terminal; free registration, time-limited/resetting sessions, optional paid features.
+- [OverTheWire Bandit Level 0](https://overthewire.org/wargames/bandit/bandit0.html): real SSH practice using the published training connection details.
+- [SadServers scenarios](https://sadservers.com/scenarios): real Linux troubleshooting VMs; availability includes no-registration, free-account and paid scenarios.
+
+These URLs and provider access information were checked during development. Availability and pricing can change. The app uses normal outbound links, not embedded terminals or these providers as a course backend. For a persistent real environment, use your own disposable VM and the practice pack. A VM snapshot gives you a clear way back after experiments.
+
 ## Local data and privacy
 
 Default data location:
@@ -83,13 +105,13 @@ Default data location:
 ${XDG_DATA_HOME:-~/.local/share}/rooted/progress.sqlite3
 ```
 
-No learner data goes to GitHub. Use **Export my progress** for a JSON snapshot of notes, results and virtual workspaces. This version does not import JSON. To preserve and restore a usable database, stop the app, copy the entire data directory, and launch with that directory:
+No learner data goes to GitHub. Use **Export my progress** for a JSON snapshot of notes, results, review summaries and virtual workspaces. The exported review summary is not a complete database restore image. This version does not import JSON. To preserve and restore a usable database, stop the app, copy the entire data directory, and launch with that directory:
 
 ```bash
 python3 -m rooted.app --data-dir /path/to/restored/rooted --open
 ```
 
-Reset workspace only resets that lesson's virtual files, command history and task checklist. Notes, quiz history and previously earned completion remain. For a completely fresh learner, use a new `--data-dir`.
+The lesson's Reset workspace button only resets that lesson's virtual files, command history and task checklist. Notes, quiz history and previously earned completion remain. Lab Studio resets apply only to their own mission. For a completely fresh learner, use a new `--data-dir`.
 
 This is a **single-learner local app without login**. It binds to loopback by default. Do not expose it to an untrusted network: anyone reaching its port can read that learner's notes and progress. `--host 0.0.0.0 --port 3000` is available for controlled development previews. There is no telemetry. The app uses same-origin JSON writes, a custom request header and a restrictive content security policy.
 
@@ -101,15 +123,16 @@ No test dependencies are needed for the Python suite:
 python3 -m unittest discover -s tests -v
 ```
 
-Tests cover all guided task sequences, server-side completion requirements, incorrect quiz answers, persistence after reopening, file hashing, quoting, pipelines, Git staging, simulator boundaries, cross-origin write rejection, static path traversal and the real practice ZIP/analyzer. GitHub Actions runs this suite on Python 3.10, 3.12 and 3.13.
+Tests cover all guided task sequences, server-side completion requirements, incorrect quiz answers, persistence after reopening, file hashing, quoting, pipelines, Git staging, simulator boundaries, cross-origin write rejection, static path traversal the real practice ZIP/analyzer, review intervals, timezone boundaries, daily goal semantics, data preservation, and alternate mission solutions. GitHub Actions runs this suite on Python 3.10, 3.12 and 3.13.
 
 Optional browser check, with Playwright and either system Chromium or Playwright Chromium installed:
 
 ```bash
 python3 tests/browser_check.py
+python3 tests/browser_premium_check.py
 ```
 
-It checks lesson completion, lab persistence after reload, note escaping, bookmarks, searches, glossary, the original guide and a 390-pixel mobile layout. These tooling dependencies are not application requirements.
+It checks lesson completion, lab persistence after reload, note escaping, bookmarks, searches, glossary, the original guide and a 390-pixel mobile layout. The premium browser suite also checks Today preferences, persistent recall ratings, mission feedback/hints/reset, external links and mobile layouts. These tooling dependencies are not application requirements.
 
 ## Source map
 
@@ -118,6 +141,8 @@ rooted/app.py                HTTP server and grading service
 rooted/curriculum.py         Authored eight-module course and questions
 rooted/simulator.py          Virtual terminal and synthetic fixtures
 rooted/storage.py            Transactional SQLite persistence
+rooted/review.py             Recall scheduling, preferences and activity
+rooted/challenges.py         Outcome-checked Lab Studio missions
 rooted/workbook.py           Downloadable real-practice pack
 rooted/concepts.py           Python concept calculators
 rooted/analyze_example.py    Runnable Python final-project example

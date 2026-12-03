@@ -3,7 +3,7 @@ This repo contains documents and apps pertaining to education on cyber security 
 
 ## Linux learning application
 
-[Rooted](linux/README.md) is a Python-powered interactive course covering Linux fundamentals, commands, file management, system administration, networking, cybersecurity, digital forensics and automation. It includes 56 lessons, 131 guided tasks, 112 questions and real Linux practice worksheets.
+[Rooted](linux/README.md) is a Python-powered interactive course covering Linux fundamentals, commands, file management, system administration, networking, cybersecurity, digital forensics and automation. It includes 56 lessons, 131 guided tasks, 112 questions, spaced recall, a daily study page, eight outcome-checked Lab Studio missions and real Linux practice destinations.
 
 ```bash
 cd linux

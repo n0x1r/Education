@@ -2,7 +2,7 @@
 const $ = (s,root=document)=>root.querySelector(s);
 const esc = s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let course, progress={}, reference, activeLesson=null, activeState=null, activeTab='learn', routeVersion=0, terminalBusy=false;
-const quizReviews={}, pendingNotes=new Map();
+const quizReviews={}, pendingNotes=new Map(), noteWrites=new Map();
 const main=$('#main');
 async function api(path,body){
  const response=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json','X-Rooted-Client':'1'},body:JSON.stringify(body)}:{});
@@ -18,7 +18,7 @@ function sidebar(){
  const section=location.hash.split('?')[0].split('/')[1]||'dashboard', selected=location.hash.split('/')[2];
  const activeModule=section==='lesson'?course.lessons.find(l=>l.id===selected)?.module:selected;
  const nav=(href,icon,label,active)=>`<a class="nav-link ${active?'active':''}" href="#/${href}" ${active?'aria-current="page"':''}><span class="nav-icon" aria-hidden="true">${icon}</span>${label}</a>`;
- $('#sidebar').innerHTML=`<a class="brand" href="#/dashboard"><span class="mark" aria-hidden="true">✳</span> rooted<span style="color:#b8d995">.</span></a><div class="brand-note">Your Linux learning space</div><nav aria-label="Study tools">${nav('dashboard','▦','Overview',section==='dashboard')}${nav('curriculum','▤','Learning path',section==='curriculum'&&!selected)}${nav('reference','⌕','Command library',section==='reference')}${nav('tools','⌘','Concept playground',section==='tools')}${nav('bookmarks','⚑','Saved lessons',section==='bookmarks')}${nav('notes','▧','My notebook',section==='notes')}${nav('progress','◔','My progress',section==='progress')}</nav><div class="nav-label">The curriculum</div><nav aria-label="Course modules">${course.modules.map(m=>`<a class="nav-link module-nav ${activeModule===m.id?'active':''}" href="#/curriculum/${m.id}" ${activeModule===m.id?'aria-current="page"':''}><span class="num">${String(m.number).padStart(2,'0')}</span>${esc(m.title)}</a>`).join('')}</nav><div class="side-bottom"><a class="side-progress" style="display:block" href="#/progress"><strong>Your course progress</strong>${progressBar(completed(),course.lessons.length)}<p>${completed()} of ${course.lessons.length} lessons complete</p></a><div class="side-status"><span class="dot"></span>Python powered. Yours to explore.</div></div>`;
+ $('#sidebar').innerHTML=`<a class="brand" href="#/dashboard"><span class="mark" aria-hidden="true">✳</span> rooted<span style="color:#b8d995">.</span></a><div class="brand-note">Your Linux learning space</div><nav aria-label="Study tools">${nav('dashboard','▦','Today',section==='dashboard')}${nav('review','◔','Spaced review',section==='review')}${nav('labs','⌘','Lab Studio',section==='labs')}${nav('curriculum','▤','Learning path',section==='curriculum'&&!selected)}${nav('reference','⌕','Command library',section==='reference')}${nav('tools','⌘','Concept playground',section==='tools')}${nav('bookmarks','⚑','Saved lessons',section==='bookmarks')}${nav('notes','▧','My notebook',section==='notes')}${nav('progress','◔','My progress',section==='progress')}</nav><div class="nav-label">The curriculum</div><nav aria-label="Course modules">${course.modules.map(m=>`<a class="nav-link module-nav ${activeModule===m.id?'active':''}" href="#/curriculum/${m.id}" ${activeModule===m.id?'aria-current="page"':''}><span class="num">${String(m.number).padStart(2,'0')}</span>${esc(m.title)}</a>`).join('')}</nav><div class="side-bottom"><a class="side-progress" style="display:block" href="#/progress"><strong>Your course progress</strong>${progressBar(completed(),course.lessons.length)}<p>${completed()} of ${course.lessons.length} lessons complete</p></a><div class="side-status"><span class="dot"></span>Python powered. Yours to explore.</div></div>`;
 }
 function moduleCard(m){const total=moduleLessons(m.id).length,n=doneCount(m.id);return `<a class="module-card" style="--accent:${m.color}" href="#/curriculum/${m.id}"><div class="card-top"><span class="module-icon" aria-hidden="true">${m.icon}</span><span class="module-no">MODULE ${String(m.number).padStart(2,'0')}</span></div><h3>${esc(m.title)}</h3><p>${esc(m.topics)}</p><div class="card-bottom"><div class="card-meta"><span>${total-1} lessons + field mission</span><span>${n?`${n}/${total} complete`:'At your pace'}</span></div>${progressBar(n,total)}</div></a>`;}
 function dashboard(){
@@ -43,7 +43,7 @@ function notesPanel(s){return `<div class="panel"><h3>Make it your own</h3><text
 function drawLesson(){
  const l=activeLesson,s=activeState,m=course.modules.find(x=>x.id===l.module),index=course.lessons.indexOf(l),next=course.lessons[index+1];
  const tabs=[['learn','Understand'],['practice','Practice lab'],['quiz','Knowledge check']];
- main.innerHTML=`<a class="back-link" href="#/curriculum/${m.id}">All ${esc(m.title.toLowerCase())} lessons</a><div class="lesson-header"><div class="eyebrow">MODULE ${String(m.number).padStart(2,'0')} · ${l.capstone?'FIELD MISSION':`LESSON ${moduleLessons(m.id).indexOf(l)+1} OF 7`}</div><h1>${esc(l.title)}</h1><p>${esc(l.summary)}</p><div class="lesson-meta"><span class="badge">◷ About ${l.minutes} minutes</span><span class="badge green">${l.capstone?'Applied mission':'Concept + practice'}</span>${s.completed?'<span class="badge green">✓ Completed</span>':''}<button class="icon-button bookmark" data-bookmark aria-pressed="${s.bookmark}">${s.bookmark?'⚑ Saved lesson':'⚐ Save for later'}</button></div></div>${s.completed?`<div class="completion-panel"><h2>One more skill, rooted.</h2><p>This lesson is complete. Revisit it whenever you like.${next?` <a class="text-link" href="#/lesson/${next.id}/learn">Continue to ${esc(next.title)}</a>`:' <a class="text-link" href="#/progress">View your course progress</a>'}</p></div>`:''}<nav class="tabs" aria-label="Lesson sections">${tabs.map(([key,label],i)=>`<a class="tab ${key===activeTab?'active':''}" href="#/lesson/${l.id}/${key}" ${key===activeTab?'aria-current="page"':''}><span class="step">0${i+1}</span>${label}</a>`).join('')}</nav>${activeTab==='learn'?`<div class="lesson-layout"><article class="reading">${l.sections.map(section=>`<section><h2>${esc(section.title)}</h2><p>${esc(section.text)}</p></section>`).join('')}<div class="code-head"><div class="eyebrow">A closer look · example commands</div><button class="icon-button" data-copy-example>Copy</button></div><pre><code>${esc(l.example)}</code></pre><div class="real-practice"><h3>Explore the idea</h3><p>Break down a command, resolve a path, decode permissions, inspect a subnet or compare hashes using real Python calculations.</p><div class="button-row"><a class="button secondary small" href="#/tools">Open concept playground</a></div></div><div class="real-practice"><h3>Take it into real Linux</h3><p>${esc(l.real_practice)}</p><p style="margin-top:10px">Use your own disposable VM and practice files. These independent exercises are self-assessed.</p></div><div class="button-row"><button class="button" data-read>${s.read?'Understood · open practice':'Mark understood & practice'}</button></div></article><aside class="lesson-aside">${checkpoints(l,s)}${notesPanel(s)}</aside></div>`:activeTab==='practice'?labHTML(l,s):quizHTML(l,s)}<div class="section-heading no-print" style="margin-top:30px"><a class="text-link" href="#/${index?'lesson/'+course.lessons[index-1].id+'/learn':'curriculum'}">${index?'Previous lesson':'Learning path'}</a>${next?`<a class="text-link" href="#/lesson/${next.id}/learn">Next lesson</a>`:''}</div>`;
+ main.innerHTML=`<a class="back-link" href="#/curriculum/${m.id}">All ${esc(m.title.toLowerCase())} lessons</a><div class="lesson-header"><div class="eyebrow">MODULE ${String(m.number).padStart(2,'0')} · ${l.capstone?'FIELD MISSION':`LESSON ${moduleLessons(m.id).indexOf(l)+1} OF 7`}</div><h1>${esc(l.title)}</h1><p>${esc(l.summary)}</p><div class="lesson-meta"><span class="badge">◷ About ${l.minutes} minutes</span><span class="badge green">${l.capstone?'Applied mission':'Concept + practice'}</span>${s.completed?'<span class="badge green">✓ Completed</span>':''}<button class="icon-button" data-focus aria-pressed="${document.body.classList.contains('focus-reading')}">${document.body.classList.contains('focus-reading')?'Exit focus':'Focus mode'}</button><button class="icon-button bookmark" data-bookmark aria-pressed="${s.bookmark}">${s.bookmark?'⚑ Saved lesson':'⚐ Save for later'}</button></div></div>${s.completed?`<div class="completion-panel"><h2>One more skill, rooted.</h2><p>This lesson is complete. Revisit it whenever you like.${next?` <a class="text-link" href="#/lesson/${next.id}/learn">Continue to ${esc(next.title)}</a>`:' <a class="text-link" href="#/progress">View your course progress</a>'}</p></div>`:''}<nav class="tabs" aria-label="Lesson sections">${tabs.map(([key,label],i)=>`<a class="tab ${key===activeTab?'active':''}" href="#/lesson/${l.id}/${key}" ${key===activeTab?'aria-current="page"':''}><span class="step">0${i+1}</span>${label}</a>`).join('')}</nav>${activeTab==='learn'?`<div class="lesson-layout"><article class="reading">${l.sections.map(section=>`<section><h2>${esc(section.title)}</h2><p>${esc(section.text)}</p></section>`).join('')}${lessonMemoryAid(l)}<div class="code-head"><div class="eyebrow">A closer look · example commands</div><button class="icon-button" data-copy-example>Copy</button></div><pre><code>${esc(l.example)}</code></pre><div class="real-practice"><h3>Explore the idea</h3><p>Break down a command, resolve a path, decode permissions, inspect a subnet or compare hashes using real Python calculations.</p><div class="button-row"><a class="button secondary small" href="#/tools">Open concept playground</a></div></div><div class="real-practice"><h3>Take it into real Linux</h3><p>${esc(l.real_practice)}</p><p style="margin-top:10px">Use your own disposable VM and practice files. These independent exercises are self-assessed.</p></div><div class="button-row"><button class="button" data-read>${s.read?'Understood · open practice':'Mark understood & practice'}</button></div></article><aside class="lesson-aside">${checkpoints(l,s)}${notesPanel(s)}</aside></div>`:activeTab==='practice'?labHTML(l,s):quizHTML(l,s)}<div class="section-heading no-print" style="margin-top:30px"><a class="text-link" href="#/${index?'lesson/'+course.lessons[index-1].id+'/learn':'curriculum'}">${index?'Previous lesson':'Learning path'}</a>${next?`<a class="text-link" href="#/lesson/${next.id}/learn">Next lesson</a>`:''}</div>`;
  if(activeTab==='practice'){
  const output=$('#terminal-output');output.scrollTop=output.scrollHeight;
  $('#terminal-input').onkeydown=e=>{
@@ -56,7 +56,7 @@ function drawLesson(){
  const text=e.target.value,id=l.id;$('#note-status').textContent='Saving…';
  clearTimeout(pendingNotes.get(id)?.timer);
  const save=()=>saveNote(id,text);
- pendingNotes.set(id,{save,timer:setTimeout(save,650)});
+ pendingNotes.set(id,{save,timer:setTimeout(()=>save().catch(()=>{}),650)});
  };
 }
 function labHTML(l,s){return `<div class="lab-notice"><strong>A safe place to experiment.</strong> This Python simulator has its own virtual files. It never executes host commands or sends network traffic. Checkpoints recognize the shown commands after they run. Type <code>help</code> for supported features.</div><div class="lab-layout"><section class="lab-tasks"><div class="section-heading" style="margin-top:0"><h2>Your practice tasks</h2><span class="badge green">${s.lab.done.length} / ${l.tasks.length}</span></div><p>Predict the result, run the command, then inspect its output. “Use command” fills the prompt so you can edit or run it.</p>${l.tasks.map((t,i)=>`<div class="task ${s.lab.done.includes(i)?'done':''}"><div class="task-title"><span class="check-dot ${s.lab.done.includes(i)?'yes':''}">${s.lab.done.includes(i)?'✓':i+1}</span><span>${esc(t.instruction)}</span></div><span class="task-code">${esc(t.command)}</span><div class="button-row"><button class="icon-button" data-use-command="${i}">Use command</button></div></div>`).join('')}<div class="button-row"><button class="button secondary small" data-reset-lab>Reset workspace</button><a class="button small" href="#/lesson/${l.id}/quiz">Open knowledge check</a></div></section><section class="terminal-wrap" aria-label="Simulated Linux terminal"><div class="terminal-chrome"><i></i><i></i><i></i><span>learner@rooted · virtual lab</span></div><div class="terminal-output" id="terminal-output" role="log" aria-label="Terminal history"><div class="terminal-welcome">Rooted training shell · Python simulator<br>Type help to explore. Up/down recalls your commands.<br>Workspace: ${esc(s.lab.cwd)}</div>${s.lab.transcript.map(e=>`<div class="terminal-entry"><div class="terminal-command"><span class="terminal-prompt">$ </span>${esc(e.command)}</div><div class="terminal-result ${e.status>1?'error':''}">${esc(e.output)}</div></div>`).join('')}</div><form id="terminal-form" class="terminal-form"><span aria-hidden="true">$</span><input id="terminal-input" autocomplete="off" spellcheck="false" aria-label="Terminal command" placeholder="Type a command…" maxlength="4096"><button ${terminalBusy?'disabled':''}>${terminalBusy?'…':'Run'}</button></form><div class="terminal-foot">${esc(s.lab.cwd)} · virtual filesystem</div></section></div>`;}
@@ -66,7 +66,7 @@ function quizHTML(l,s){
 }
 let terminalHistoryIndex;
 async function action(body){
- const lid=activeLesson.id;const response=await api('lesson/'+lid,body);
+ const lid=activeLesson.id;await flushNotes();const response=await api('lesson/'+lid,body);
  progress=await api('progress');sidebar();
  if(activeLesson?.id===lid){activeState=response.state;}
  return response;
@@ -77,11 +77,25 @@ async function runCommand(command){
  try{const response=await action({action:'terminal',command});terminalHistoryIndex=undefined;if(activeLesson?.id===lid&&activeTab==='practice'){drawLesson();$('#terminal-input').focus();}if(response.result.status>1)toast('Read the terminal message, adjust your command and try again.');}
  catch(e){toast(e.message);}finally{terminalBusy=false;const btn=$('#terminal-form button');if(btn){btn.disabled=false;btn.textContent='Run';}}
 }
-async function saveNote(id,text){
- pendingNotes.delete(id);
- try{await api('lesson/'+id,{action:'note',notes:text});if(activeLesson?.id===id){activeState.notes=text;if($('#note-status'))$('#note-status').textContent=`Saved locally · ${text.length}/20,000 characters`;}if(progress[id])progress[id].notes=text;}
- catch(e){if($('#note-status'))$('#note-status').textContent='Not saved — use Save note to retry.';toast(e.message);}
+async function flushNotes(){
+ for(const entry of [...pendingNotes.values()]){clearTimeout(entry.timer);await entry.save();}
+ await Promise.all([...noteWrites.values()]);
 }
+async function saveNote(id,text){
+ clearTimeout(pendingNotes.get(id)?.timer);pendingNotes.delete(id);
+ const previous=noteWrites.get(id)||Promise.resolve();
+ const work=previous.catch(()=>{}).then(()=>api('lesson/'+id,{action:'note',notes:text}));
+ noteWrites.set(id,work);
+ try{
+  await work;
+  if(activeLesson?.id===id){activeState.notes=text;if($('#note-status'))$('#note-status').textContent=`Saved locally · ${text.length}/20,000 characters`;}
+  if(progress[id])progress[id].notes=text;
+ }catch(error){
+  if($('#note-status'))$('#note-status').textContent='Not saved — use Save note to retry.';
+  toast(error.message);throw error;
+ }finally{if(noteWrites.get(id)===work)noteWrites.delete(id);}
+}
+
 function library(tab='commands',query=''){
  const available=['commands','glossary','tips'];if(!available.includes(tab))tab='commands';
  main.innerHTML=`<div class="page-heading"><div><div class="eyebrow">Your pocket field guide</div><h1>A little help at the prompt.</h1><p>Search commands, plain-language definitions and practical terminal tips.</p></div><a class="button secondary small" href="/original-guide.html" target="_blank" rel="noopener">Original guide</a></div><div class="reference-tabs" aria-label="Reference sections">${available.map(t=>`<a class="button ${t===tab?'':'secondary'} small" href="#/reference/${t}">${{commands:'104 commands',glossary:'195 definitions',tips:'16 terminal tips'}[t]}</a>`).join('')}</div><input class="filter-input" id="reference-filter" type="search" aria-label="Search reference" placeholder="${tab==='commands'?'Try grep, sha256sum or package…':'Search a term or meaning…'}" value="${esc(query)}"><div id="reference-results"></div>`;
@@ -121,23 +135,32 @@ async function runConcept(form){
 async function copy(text){try{await navigator.clipboard.writeText(text);toast('Copied to clipboard');}catch{toast('Clipboard unavailable in this browser. Select and copy the example text.');}}
 async function exportProgress(){const data=await api('export');const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='rooted-progress.json';a.click();URL.revokeObjectURL(url);toast('Your progress export is ready');}
 async function route(){
- for(const entry of [...pendingNotes.values()]){clearTimeout(entry.timer);await entry.save();}
+ await flushNotes();
  const version=++routeVersion;const [_,section='dashboard',selected,tab]=location.hash.split('?')[0].split('/');
- document.body.classList.remove('menu-open');activeLesson=null;activeState=null;progress=await api('progress');if(version!==routeVersion)return;
- sidebar();$('#breadcrumb').textContent={dashboard:'Your learning space',curriculum:'Your learning path',lesson:'Your learning path / Lesson',reference:'Your field guide',bookmarks:'Saved lessons',notes:'My notebook',progress:'Your progress',tools:'Concept playground'}[section]||'Your learning space';
- document.title=`${{dashboard:'Overview',curriculum:'Learning path',lesson:'Lesson',reference:'Command library',bookmarks:'Saved lessons',notes:'Notebook',progress:'Progress',tools:'Concept playground'}[section]||'Overview'} · Rooted`;
+ document.body.classList.remove('menu-open');if(section!=='lesson')document.body.classList.remove('focus-reading');activeLesson=null;activeState=null;progress=await api('progress');if(version!==routeVersion)return;
+ sidebar();$('#breadcrumb').textContent={dashboard:'Your learning space',curriculum:'Your learning path',lesson:'Your learning path / Lesson',reference:'Your field guide',bookmarks:'Saved lessons',notes:'My notebook',progress:'Your progress',tools:'Concept playground',review:'Your recall practice',labs:'Lab Studio'}[section]||'Your learning space';
+ document.title=`${{dashboard:'Overview',curriculum:'Learning path',lesson:'Lesson',reference:'Command library',bookmarks:'Saved lessons',notes:'Notebook',progress:'Progress',tools:'Concept playground',review:'Spaced review',labs:'Lab Studio'}[section]||'Overview'} · Rooted`;
  if(section==='lesson'){
  const lesson=course.lessons.find(l=>l.id===selected);if(!lesson){main.innerHTML='<div class="empty"><h1>Lesson not found</h1><a class="button" href="#/curriculum">Open the learning path</a></div>';return;}
  const state=await api('lesson/'+selected);if(version!==routeVersion)return;activeLesson=lesson;activeState=state;activeTab=['learn','practice','quiz'].includes(tab)?tab:'learn';drawLesson();
  }else if(section==='curriculum')curriculum(selected&&course.modules.some(m=>m.id===selected)?selected:null,new URLSearchParams(location.hash.split('?')[1]||'').get('q')||'');
  else if(section==='reference'){if(!reference)reference=await api('reference');if(version!==routeVersion)return;library(selected);}
  else if(section==='bookmarks'||section==='notes')saved(section);
- else if(section==='progress')progressView();else if(section==='tools')toolsView(selected);else dashboard();
+ else if(section==='progress')progressView();else if(section==='tools')toolsView(selected);else if(['dashboard','review','labs'].includes(section))await studyRoute(section,selected,version);else dashboard();
  window.scrollTo(0,0);
 }
 main.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  try{
+ if(b.hasAttribute('data-reveal')){reviewRevealed=true;drawReview();}
+ if(b.hasAttribute('data-rate'))await rateReview(b.dataset.rate);
+ if(b.hasAttribute('data-review-more')){reviewSession={count:0,goal:studyData.settings.daily_goal};reviewRevealed=false;drawReview();}
+ if(b.hasAttribute('data-mission-check'))await missionAction(b.dataset.missionCheck,{action:'check'});
+ if(b.hasAttribute('data-mission-hint'))await missionAction(b.dataset.missionHint,{action:'hint'});
+ if(b.hasAttribute('data-mission-reset'))$('#mission-reset-dialog').showModal();
+ if(b.hasAttribute('data-cancel-mission-reset'))$('#mission-reset-dialog').close();
+ if(b.hasAttribute('data-confirm-mission-reset'))await missionAction(b.dataset.confirmMissionReset,{action:'reset'});
+ if(b.hasAttribute('data-focus')){document.body.classList.toggle('focus-reading');b.textContent=document.body.classList.contains('focus-reading')?'Exit focus':'Focus mode';b.setAttribute('aria-pressed',String(document.body.classList.contains('focus-reading')));}
  if(b.hasAttribute('data-bookmark')){await action({action:'bookmark'});drawLesson();toast(activeState.bookmark?'Lesson saved for later':'Lesson removed from saved');}
  if(b.hasAttribute('data-read')){await action({action:'read'});location.hash=`/lesson/${activeLesson.id}/practice`;}
  if(b.hasAttribute('data-complete')){await action({action:'complete'});drawLesson();toast('Lesson completed. One more skill, rooted.');}
@@ -152,6 +175,8 @@ main.addEventListener('click',async e=>{
 });
 main.addEventListener('submit',async e=>{
  e.preventDefault();
+ if(e.target.id==='mission-form'){await missionAction(e.target.dataset.mission,{action:'command',command:$('#mission-input').value});return;}
+ if(e.target.id==='goal-form')return;
  if(e.target.id==='concept-form'){await runConcept(e.target);return;}
  if(e.target.id==='terminal-form'){await runCommand($('#terminal-input').value);return;}
  if(e.target.id==='quiz-form'){
@@ -163,7 +188,7 @@ $('#menu').onclick=()=>document.body.classList.toggle('menu-open');
 $('#cancel-reset').onclick=()=>$('#confirm-dialog').close();
 $('#confirm-reset').onclick=async()=>{try{await action({action:'reset_lab'});delete quizReviews[activeLesson.id];$('#confirm-dialog').close();drawLesson();toast('Fresh workspace ready');}catch(error){toast(error.message);}};
 $('#global-search').onsubmit=e=>{e.preventDefault();const q=$('#search').value.trim();location.hash='/curriculum?q='+encodeURIComponent(q);};
-window.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#search').focus();}if(e.key==='Escape')document.body.classList.remove('menu-open');});
+window.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#search').focus();}if(e.key==='Escape'){document.body.classList.remove('menu-open');document.body.classList.remove('focus-reading');const focus=$('[data-focus]');if(focus){focus.textContent='Focus mode';focus.setAttribute('aria-pressed','false');}}});
 window.addEventListener('hashchange',()=>route().catch(e=>toast(e.message)));
-window.addEventListener('beforeunload',e=>{if(pendingNotes.size){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(pendingNotes.size||noteWrites.size){e.preventDefault();e.returnValue='';}});
 (async()=>{try{course=await api('course');await route();}catch(error){main.innerHTML=`<div class="empty"><h1>Let’s reconnect.</h1><p>${esc(error.message)}</p><p>Check that the Python app is running, then reload this page.</p></div>`;}})();
