@@ -12,4 +12,4 @@ python3 -m rooted.app --open
 
 ## Android app
 
-The [Android edition](android/README.md) embeds the Python app for offline lessons, review, workbenches and virtual labs. Install the signed APK from this repository's Releases page on a 64-bit Android 8.0+ device. Android Studio/Gradle sources and build automation live in `android/`.
+The [Android edition](android/README.md) embeds the Python app for offline lessons, review, workbenches and virtual labs. [Download the signed Android preview](https://github.com/n0x1r/Education/releases/tag/android-v1.3.0) for a 64-bit Android 8.0+ device. Android Studio/Gradle sources and build automation live in `android/`.

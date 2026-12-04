@@ -14,7 +14,7 @@ A 32-bit-only Android device is not supported by this Python 3.12 build. The app
 
 ## Install and use
 
-Install the signed release APK supplied with the project. Android may ask you to allow app installation from the source you used to open that APK. Launch **Rooted** from your app launcher. First launch extracts the bundled Python package before opening your workspace; later launches reuse the installation and saved learning data.
+[Download the signed Rooted 1.3.0 APK](https://github.com/n0x1r/Education/releases/tag/android-v1.3.0), then open it on your Android device. Android may ask you to allow app installation from the source you used to open that APK. Launch **Rooted** from your app launcher. First launch extracts the bundled Python package before opening your workspace; later launches reuse the installation and saved learning data.
 
 Learning progress and notes live in this application's private files. They remain across restarts and app updates signed with the same key. Uninstalling Rooted or clearing its data removes them. Use the app's export controls before removing the installation.
 
@@ -103,7 +103,7 @@ The bundled terminal remains a Python simulation. Installing the Android app doe
 
 ## GitHub downloads and repeatable builds
 
-Prebuilt user APKs are published in the repository's **Releases** page. Download an asset ending in `.apk`, not GitHub's automatic source ZIP. Check the release's SHA-256 file if you want to verify your download. There is no Google Play listing in this project.
+Prebuilt user APKs are published on the repository's [Releases page](https://github.com/n0x1r/Education/releases). Download an asset ending in `.apk`, not GitHub's automatic source ZIP. Check the release's SHA-256 file if you want to verify your download. There is no Google Play listing in this project.
 
 The Android workflow builds a separate, installable **debug** app on source changes. The debug app is a development artifact, enables WebView debugging, and does not share data with the normal release app. Its CI-generated certificate is not a stable release-update identity. Use release APKs signed with the retained Rooted key for normal upgrades.
 
