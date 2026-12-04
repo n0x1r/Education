@@ -2,6 +2,9 @@ import concurrent.futures
 import json
 import http.cookiejar
 import mimetypes
+from collections import Counter
+import time
+import traceback
 from pathlib import Path
 import socket
 import tempfile
@@ -14,6 +17,7 @@ from urllib.parse import urlsplit, parse_qs
 
 from rooted import android_bridge as bridge
 from rooted.curriculum import LESSONS
+from rooted.app import Handler
 
 
 class AndroidBridgeTests(unittest.TestCase):
@@ -207,6 +211,66 @@ class AndroidBridgeTests(unittest.TestCase):
                 bridge.start(str(self.private))
         self.assertFalse(bridge.status()['running'])
         self.assertTrue(bridge.start(str(self.private)))
+
+    def test_slow_final_probe_uses_remaining_budget_without_overlapping_calls(self):
+        calls = Counter()
+        real_get = Handler.do_GET
+        def slow_review(handler):
+            if handler.path in ('/api/course', '/api/labs', '/api/review'):
+                calls[handler.path] += 1
+            if handler.path == '/api/review':
+                # Longer than the former five-second per-request cap. A second
+                # request would repeat costly initialization on a slow emulator.
+                time.sleep(5.2)
+            return real_get(handler)
+        with patch.object(Handler, 'do_GET', slow_review), \
+             patch('rooted.android_bridge._STARTUP_TIMEOUT', 12.0):
+            launch = bridge.start(str(self.private))
+        self.assertTrue(bridge.status()['running'])
+        self.assertTrue(launch.startswith('http://127.0.0.1:'))
+        self.assertEqual(calls, {'/api/course': 1, '/api/labs': 1, '/api/review': 1})
+
+    def test_transient_final_probe_retry_preserves_completed_checks(self):
+        class RunningThread:
+            def is_alive(self):
+                return True
+        class Server:
+            android_session_token = 'test-session-value'
+        calls = Counter()
+        def transient(opener, base, path, remaining, token):
+            calls[path] += 1
+            if path == 'api/review' and calls[path] == 1:
+                raise TimeoutError('Temporary scheduling delay')
+            return {'lessons': [1]} if path == 'api/course' else {'missions': [1]} if path == 'api/labs' else {'settings': {}}
+        with patch('rooted.android_bridge._read_ready', side_effect=transient):
+            bridge._wait_ready(Server(), RunningThread(), 'http://127.0.0.1:1/')
+        self.assertEqual(calls, {'api/course': 1, 'api/labs': 1, 'api/review': 2})
+
+    def test_timeout_identifies_stage_and_type_without_exposing_exception_text(self):
+        class RunningThread:
+            def is_alive(self):
+                return True
+        class Server:
+            android_session_token = 'private-bootstrap-value'
+        def never_ready(opener, base, path, remaining, token):
+            if path == 'api/course':
+                return {'lessons': [1]}
+            if path == 'api/labs':
+                return {'missions': [1]}
+            raise TimeoutError('http://private-address/?android_session=private-bootstrap-value')
+        with patch('rooted.android_bridge._read_ready', side_effect=never_ready), \
+             patch('rooted.android_bridge._STARTUP_TIMEOUT', 0.1):
+            try:
+                bridge._wait_ready(Server(), RunningThread(), 'http://127.0.0.1:1/')
+                self.fail('Expected a startup timeout')
+            except RuntimeError as error:
+                message = str(error)
+                diagnostic = ''.join(traceback.format_exception(type(error), error, error.__traceback__))
+        self.assertIn('api/review', message)
+        self.assertIn('TimeoutError', message)
+        self.assertNotIn('private-address', diagnostic)
+        self.assertNotIn('private-bootstrap-value', diagnostic)
+        self.assertNotIn('android_session', diagnostic)
 
     def test_stop_is_idempotent_and_keeps_database(self):
         bridge.stop()

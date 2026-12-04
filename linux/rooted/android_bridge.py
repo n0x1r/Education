@@ -117,7 +117,11 @@ def _private_directory(data_dir):
 
 def _read_ready(opener, base_url, path, remaining, token):
     request = urlrequest.Request(base_url + path.lstrip('/'), headers={'Cookie': f'{COOKIE_NAME}={token}'}, method='GET')
-    with opener.open(request, timeout=min(5.0, max(0.05, remaining))) as response:
+    if remaining <= 0:
+        raise TimeoutError('The startup deadline has passed')
+    # One slow emulator request may consume most of startup. A shorter per-call
+    # cap would abandon it and enqueue overlapping expensive SQLite/API work.
+    with opener.open(request, timeout=remaining) as response:
         if response.status != HTTPStatus.OK:
             raise RuntimeError(f'The local application returned HTTP {response.status} during startup')
         payload = response.read(512_001)
@@ -134,24 +138,35 @@ def _wait_ready(server, thread, base_url):
     opener = urlrequest.build_opener(urlrequest.ProxyHandler({}))
     deadline = time.monotonic() + _STARTUP_TIMEOUT
     last_error = None
-    while time.monotonic() < deadline:
-        if not thread.is_alive():
-            raise RuntimeError('The local application stopped before startup completed')
-        try:
-            course = _read_ready(opener, base_url, 'api/course', deadline - time.monotonic(), server.android_session_token)
-            labs = _read_ready(opener, base_url, 'api/labs', deadline - time.monotonic(), server.android_session_token)
-            review = _read_ready(opener, base_url, 'api/review', deadline - time.monotonic(), server.android_session_token)
-            if not course.get('lessons') or not labs.get('missions') or 'settings' not in review:
-                raise RuntimeError('The local application did not provide its course, lab and review data')
-            return
-        except urlerror.HTTPError as error:
-            # A listening socket with a broken review API would leave Today unusable.
-            detail = error.read(1024).decode('utf-8', errors='replace')
-            raise RuntimeError(f'The local application failed its startup check: {detail}') from error
-        except (OSError, urlerror.URLError, ValueError, RuntimeError) as error:
-            last_error = error
-            time.sleep(min(0.05, max(0, deadline - time.monotonic())))
-    raise RuntimeError('The local application did not become ready within thirty seconds') from last_error
+    probes = (('api/course', 'lessons'), ('api/labs', 'missions'), ('api/review', 'settings'))
+    for path, expected in probes:
+        # A completed probe stays completed. Retrying a slow final review check
+        # must not reserialize course data or reopen lab databases on every pass.
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                kind = type(last_error).__name__ if last_error is not None else 'TimeoutError'
+                # Native PyException.toString may omit Python causes. Include
+                # only a fixed endpoint and exception class, never request URLs,
+                # cookies, exception messages or the session bootstrap token.
+                raise RuntimeError(
+                    f'The local application did not become ready within {_STARTUP_TIMEOUT:g} seconds '
+                    f'(last check: {path}; {kind})') from None
+            if not thread.is_alive():
+                raise RuntimeError(f'The local application stopped before startup check {path} completed')
+            try:
+                value = _read_ready(opener, base_url, path, remaining, server.android_session_token)
+                if expected not in value or (expected != 'settings' and not value[expected]):
+                    raise RuntimeError('The local application did not provide the expected startup data')
+                break
+            except urlerror.HTTPError as error:
+                # A listening socket with a broken review API would leave Today
+                # unusable. These fixed local endpoints provide bounded errors.
+                detail = error.read(1024).decode('utf-8', errors='replace')
+                raise RuntimeError(f'The local application failed startup check {path}: {detail}') from None
+            except (OSError, urlerror.URLError, ValueError, RuntimeError) as error:
+                last_error = error
+                time.sleep(min(0.05, max(0, deadline - time.monotonic())))
 
 
 def _close(server, thread):
