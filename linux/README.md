@@ -2,6 +2,10 @@
 
 A local Linux learning application covering the eight requested subjects. Course logic, grading, terminal simulation, downloadable exercises, HTTP serving and SQLite persistence are written in **Python using only the standard library**. The browser interface uses HTML, CSS and a small vanilla JavaScript client. There is no Node build, external font, CDN, account or runtime internet dependency.
 
+## Android edition
+
+A standalone Android edition is available in [`../android`](../android/README.md). It bundles this Python package and course assets, so core learning works without Termux, a cloud connection or a separate Python installation. Android-native adapters provide document-picker downloads, clipboard copying and printing. The app still uses simulated Linux practice; it does not grant a device-root shell.
+
 ## Start on Linux
 
 Requires Python **3.10 or newer** and a modern browser.
@@ -160,6 +164,7 @@ Optional browser check, with Playwright and either system Chromium or Playwright
 python3 tests/browser_check.py
 python3 tests/browser_premium_check.py
 python3 tests/browser_academy_check.py
+python3 tests/browser_android_check.py
 ```
 
 It checks lesson completion, lab persistence after reload, note escaping, bookmarks, searches, glossary, the original guide and a 390-pixel mobile layout. The premium browser suite also checks Today preferences, persistent recall ratings, mission feedback/hints/reset, external links and mobile layouts. The academy suite additionally checks both color palettes, larger text, the command menu, cited assistant replies and context, conversation clearing, and all three studios. These tooling dependencies are not application requirements.
@@ -168,6 +173,7 @@ It checks lesson completion, lab persistence after reload, note escaping, bookma
 
 ```text
 rooted/app.py                HTTP server and grading service
+rooted/android_bridge.py     Authenticated embedded Android server startup
 rooted/curriculum.py         Authored eight-module course and questions
 rooted/simulator.py          Virtual terminal and synthetic fixtures
 rooted/storage.py            Transactional SQLite persistence

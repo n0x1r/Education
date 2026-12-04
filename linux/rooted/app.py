@@ -60,7 +60,7 @@ def lesson_action(store,lesson_id,body):
     return {'result':result,'state':state}
 
 class Handler(BaseHTTPRequestHandler):
-    server_version='Rooted/1.2'
+    server_version='Rooted/1.3'
     def log_message(self,format,*args):
         if self.server.verbose: super().log_message(format,*args)
     def send(self,value,status=200,kind='application/json; charset=utf-8'):

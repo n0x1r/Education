@@ -9,3 +9,7 @@ This repo contains documents and apps pertaining to education on cyber security 
 cd linux
 python3 -m rooted.app --open
 ```
+
+## Android app
+
+The [Android edition](android/README.md) embeds the Python app for offline lessons, review, workbenches and virtual labs. Install the signed APK from this repository's Releases page on a 64-bit Android 8.0+ device. Android Studio/Gradle sources and build automation live in `android/`.

@@ -133,8 +133,8 @@ async function runConcept(form){
  catch(error){if(output.isConnected)output.innerHTML=`<h2>Adjust the input and try again.</h2><p>${esc(error.message)}</p>`;}
 }
 
-async function copy(text){try{await navigator.clipboard.writeText(text);toast('Copied to clipboard');}catch{toast('Clipboard unavailable in this browser. Select and copy the example text.');}}
-async function exportProgress(){const data=await api('export');const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='rooted-progress.json';a.click();URL.revokeObjectURL(url);toast('Your progress export is ready');}
+async function copy(text){try{const bridge=rootedAndroid();if(bridge&&typeof bridge.copyText==='function')bridge.copyText(text);else await navigator.clipboard.writeText(text);toast('Copied to clipboard');}catch{toast('Clipboard unavailable in this browser. Select and copy the example text.');}}
+async function exportProgress(){const data=await api('export');await saveRootedDownload(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),'rooted-progress.json');}
 async function route(){
  await flushNotes();
  const version=++routeVersion;const [_,section='dashboard',selected,tab]=location.hash.split('?')[0].split('/');
@@ -172,7 +172,7 @@ main.addEventListener('click',async e=>{
  if(b.hasAttribute('data-save-note')){const id=activeLesson.id,text=$('#lesson-notes').value;clearTimeout(pendingNotes.get(id)?.timer);await saveNote(id,text);}
  if(b.hasAttribute('data-reset-lab'))$('#confirm-dialog').showModal();
  if(b.hasAttribute('data-export'))await exportProgress();
- if(b.hasAttribute('data-print'))window.print();
+ if(b.hasAttribute('data-print'))printRootedPage();
  }catch(error){toast(error.message);}
 });
 main.addEventListener('submit',async e=>{
