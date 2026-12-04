@@ -29,7 +29,9 @@ _THREAD = None
 _DATA_DIR = None
 _URL = None
 _BASE_URL = None
-_STARTUP_TIMEOUT = 5.0
+# First launch extracts the Python runtime and initializes the learner database.
+# Allow slower Android devices time to schedule the HTTP and startup threads.
+_STARTUP_TIMEOUT = 30.0
 
 
 COOKIE_NAME = 'RootedAndroidSession'
@@ -115,7 +117,7 @@ def _private_directory(data_dir):
 
 def _read_ready(opener, base_url, path, remaining, token):
     request = urlrequest.Request(base_url + path.lstrip('/'), headers={'Cookie': f'{COOKIE_NAME}={token}'}, method='GET')
-    with opener.open(request, timeout=min(1.0, max(0.05, remaining))) as response:
+    with opener.open(request, timeout=min(5.0, max(0.05, remaining))) as response:
         if response.status != HTTPStatus.OK:
             raise RuntimeError(f'The local application returned HTTP {response.status} during startup')
         payload = response.read(512_001)
@@ -149,7 +151,7 @@ def _wait_ready(server, thread, base_url):
         except (OSError, urlerror.URLError, ValueError, RuntimeError) as error:
             last_error = error
             time.sleep(min(0.05, max(0, deadline - time.monotonic())))
-    raise RuntimeError('The local application did not become ready within five seconds') from last_error
+    raise RuntimeError('The local application did not become ready within thirty seconds') from last_error
 
 
 def _close(server, thread):

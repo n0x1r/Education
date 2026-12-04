@@ -14,6 +14,7 @@ import android.os.Message;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.util.Base64;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -271,6 +272,13 @@ public final class MainActivity extends Activity {
                     loadWorkspace();
                 });
             } catch (Exception error) {
+                if (BuildConfig.DEBUG) {
+                    // PyException includes its Python cause in the message. Never
+                    // log a raw Throwable: a failed bootstrap could contain a token.
+                    String detail = String.valueOf(error).replaceAll(
+                            "(?i)(android_session|RootedAndroidSession)=[^\\s;&\"']+", "$1=[redacted]");
+                    Log.e("RootedStartup", detail);
+                }
                 synchronized (PYTHON_LOCK) { backendUrl = null; }
                 runOnUiThread(() -> {
                     starting = false;

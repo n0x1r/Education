@@ -15,7 +15,6 @@ jobs:
       ROOTED_ANDROID_STORE_PASSWORD: ${{ secrets.ROOTED_ANDROID_STORE_PASSWORD }}
       ROOTED_ANDROID_KEY_PASSWORD: ${{ secrets.ROOTED_ANDROID_KEY_PASSWORD }}
       ROOTED_ANDROID_KEY_ALIAS: ${{ secrets.ROOTED_ANDROID_KEY_ALIAS }}
-      ROOTED_ANDROID_KEYSTORE: ${{ runner.temp }}/rooted-signing.jks
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -37,7 +36,9 @@ jobs:
             test -n "$ROOTED_ANDROID_KEY_PASSWORD"
             test -n "$ROOTED_ANDROID_KEY_ALIAS"
             umask 077
-            printf '%s' "$ROOTED_ANDROID_KEYSTORE_B64" | base64 --decode > "$ROOTED_ANDROID_KEYSTORE"
+            signing_path="$RUNNER_TEMP/rooted-signing.jks"
+            printf '%s' "$ROOTED_ANDROID_KEYSTORE_B64" | base64 --decode > "$signing_path"
+            printf 'ROOTED_ANDROID_KEYSTORE=%s\n' "$signing_path" >> "$GITHUB_ENV"
             echo 'ROOTED_SIGNED_RELEASE=true' >> "$GITHUB_ENV"
           else
             echo 'ROOTED_ANDROID_KEYSTORE=' >> "$GITHUB_ENV"
