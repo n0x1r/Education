@@ -17,10 +17,12 @@ import android.util.Base64;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -47,6 +49,9 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -65,7 +70,11 @@ public final class MainActivity extends Activity {
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ArrayDeque<PendingExport> exportQueue = new ArrayDeque<>();
-    private WebView webView;
+    private volatile WebView webView;
+    // A renderer can be shared by main and temporary target=_blank WebViews.
+    // Every associated client must acknowledge renderer loss to keep the app alive.
+    private final Set<WebView> popupViews = new HashSet<>();
+    private volatile boolean rendererLost;
     private FrameLayout root;
     private LinearLayout loading;
     private TextView loadingMessage;
@@ -79,7 +88,7 @@ public final class MainActivity extends Activity {
     private Uri trustedOrigin;
     private boolean starting;
     private boolean pageFailed;
-    private boolean destroyed;
+    private volatile boolean destroyed;
     private String savedRoute;
     private Object modernBackCallback;
 
@@ -153,7 +162,12 @@ public final class MainActivity extends Activity {
         retry.setText(R.string.retry);
         retry.setVisibility(View.GONE);
         retry.setOnClickListener(view -> {
-            if (trustedOrigin != null && backendUrl != null) {
+            if (rendererLost || webView == null) {
+                // A crashed WebView must never be reused. The Python singleton
+                // and app-private database survive Activity recreation.
+                retry.setEnabled(false);
+                recreate();
+            } else if (trustedOrigin != null && backendUrl != null) {
                 showLoading("Reopening your workspace…", getString(R.string.launch_detail));
                 loadWorkspace();
             } else startWorkspace();
@@ -195,36 +209,25 @@ public final class MainActivity extends Activity {
         webView.setWebViewClient(new LocalClient());
         webView.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onCreateWindow(WebView view, boolean dialog, boolean userGesture, Message resultMessage) {
-                if (!userGesture || !(resultMessage.obj instanceof WebView.WebViewTransport)) return false;
+                if (!isCurrentView(view) || !userGesture
+                        || !(resultMessage.obj instanceof WebView.WebViewTransport)) return false;
                 // The temporary target never receives the application bridge or JS access.
                 WebView popup = new WebView(MainActivity.this);
+                popupViews.add(popup);
                 popup.getSettings().setJavaScriptEnabled(false);
                 popup.getSettings().setAllowFileAccess(false);
                 popup.getSettings().setAllowContentAccess(false);
-                popup.setWebViewClient(new WebViewClient() {
-                    private boolean route(Uri uri) {
-                        if (isLocal(uri)) webView.loadUrl(uri.toString());
-                        else openExternal(uri);
-                        popup.stopLoading();
-                        popup.post(popup::destroy);
-                        return true;
-                    }
-                    @Override public boolean shouldOverrideUrlLoading(WebView target, WebResourceRequest request) {
-                        return route(request.getUrl());
-                    }
-                    @Override public boolean shouldOverrideUrlLoading(WebView target, String url) {
-                        return route(Uri.parse(url));
-                    }
-                    @Override public WebResourceResponse shouldInterceptRequest(WebView target, WebResourceRequest request) {
-                        return blockedResponse();
-                    }
-                });
+                popup.setWebViewClient(new PopupClient(popup));
                 ((WebView.WebViewTransport) resultMessage.obj).setWebView(popup);
                 resultMessage.sendToTarget();
                 return true;
             }
+            @Override public void onCloseWindow(WebView window) {
+                discardPopup(window);
+            }
         });
         webView.setDownloadListener((url, agent, disposition, mime, length) -> {
+            if (!trustedPage()) return;
             Uri uri = Uri.parse(url);
             if (!isLocal(uri)) {
                 toast("Use the app's export button to save this file.");
@@ -244,7 +247,7 @@ public final class MainActivity extends Activity {
     }
 
     private void startWorkspace() {
-        if (starting || destroyed) return;
+        if (starting || destroyed || rendererLost || webView == null) return;
         starting = true;
         showLoading(getString(R.string.launch_message), getString(R.string.launch_detail));
         Context application = getApplicationContext();
@@ -267,7 +270,7 @@ public final class MainActivity extends Activity {
                 }
                 runOnUiThread(() -> {
                     starting = false;
-                    if (destroyed) return;
+                    if (destroyed || rendererLost || webView == null) return;
                     trustedOrigin = parsed.buildUpon().path("").query(null).fragment(null).build();
                     loadWorkspace();
                 });
@@ -282,7 +285,7 @@ public final class MainActivity extends Activity {
                 synchronized (PYTHON_LOCK) { backendUrl = null; }
                 runOnUiThread(() -> {
                     starting = false;
-                    if (!destroyed) showError("Your local workspace could not start.",
+                    if (!destroyed && !rendererLost) showError("Your local workspace could not start.",
                             "Try again. If this continues, close Rooted and reopen it. Your saved learning data stays on this device.");
                 });
             }
@@ -290,7 +293,7 @@ public final class MainActivity extends Activity {
     }
 
     private void loadWorkspace() {
-        if (destroyed || backendUrl == null) return;
+        if (destroyed || rendererLost || webView == null || backendUrl == null) return;
         pageFailed = false;
         Uri.Builder builder = Uri.parse(backendUrl).buildUpon();
         if (savedRoute != null && savedRoute.startsWith("/") && savedRoute.length() <= 2048) {
@@ -306,8 +309,72 @@ public final class MainActivity extends Activity {
                 && uri.getUserInfo() == null;
     }
 
+    private boolean isCurrentView(WebView view) {
+        return !destroyed && !rendererLost && view != null && view == webView;
+    }
+
     private boolean trustedPage() {
-        return !destroyed && webView != null && isLocal(Uri.parse(webView.getUrl() == null ? "" : webView.getUrl()));
+        WebView current = webView;
+        if (!isCurrentView(current)) return false;
+        String url = current.getUrl();
+        return url != null && isLocal(Uri.parse(url));
+    }
+
+    private static void detachAndDestroy(WebView view) {
+        // Only View-parent bookkeeping and destroy() are permitted after a
+        // renderer exits. Do not query the dead page or call stopLoading().
+        if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+        view.destroy();
+    }
+
+    private void discardPopup(WebView popup) {
+        if (popupViews.remove(popup)) detachAndDestroy(popup);
+    }
+
+    private void mainRendererGone(WebView failed) {
+        if (failed != webView) return;
+        rendererLost = true;
+        pageFailed = true;
+        // The latest SPA hash was saved during history updates. Do not read a
+        // URL from this dead view: the Python backend and SQLite remain alive.
+        webView = null;
+        detachAndDestroy(failed);
+        for (WebView popup : new ArrayList<>(popupViews)) discardPopup(popup);
+        if (!destroyed) showError("Your learning view closed unexpectedly.",
+                "Your saved progress and notes stay on this device. Try again to reopen your workspace.");
+    }
+
+    private final class PopupClient extends WebViewClient {
+        private final WebView popup;
+        private boolean closing;
+        PopupClient(WebView popup) { this.popup = popup; }
+        private boolean route(Uri uri) {
+            if (closing || destroyed || rendererLost || !popupViews.contains(popup)) return true;
+            closing = true;
+            if (isLocal(uri)) {
+                WebView current = webView;
+                if (isCurrentView(current)) current.loadUrl(uri.toString());
+            } else openExternal(uri);
+            // Returning true already cancels this navigation. Post through the
+            // live native container rather than invoking another dead-view API.
+            root.post(() -> discardPopup(popup));
+            return true;
+        }
+        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            return route(request.getUrl());
+        }
+        @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+            return route(Uri.parse(url));
+        }
+        @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            return blockedResponse();
+        }
+        @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            closing = true;
+            discardPopup(view);
+            if (!destroyed && !rendererLost) toast("That link could not open. Please try again.");
+            return true;
+        }
     }
 
     private static WebResourceResponse blockedResponse() {
@@ -317,37 +384,43 @@ public final class MainActivity extends Activity {
 
     private final class LocalClient extends WebViewClient {
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            if (!isCurrentView(view)) return true;
             if (isLocal(request.getUrl())) return false;
             if (request.isForMainFrame() && request.hasGesture()) openExternal(request.getUrl());
             return true;
         }
         @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+            if (!isCurrentView(view)) return true;
             Uri uri = Uri.parse(url);
             if (isLocal(uri)) return false;
             openExternal(uri);
             return true;
         }
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            return isLocal(request.getUrl()) ? null : blockedResponse();
+            return isCurrentView(view) && isLocal(request.getUrl()) ? null : blockedResponse();
         }
         @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
-            if (!isLocal(Uri.parse(url))) view.stopLoading();
+            if (isCurrentView(view) && !isLocal(Uri.parse(url))) view.stopLoading();
         }
         @Override public void onPageFinished(WebView view, String url) {
-            if (destroyed || pageFailed || !isLocal(Uri.parse(url))) return;
+            if (!isCurrentView(view) || pageFailed || !isLocal(Uri.parse(url))) return;
             saveRoute();
             webView.setVisibility(View.VISIBLE);
             loading.setVisibility(View.GONE);
             CookieManager.getInstance().flush();
         }
         @Override public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
-            if (isLocal(Uri.parse(url))) saveRoute();
+            if (isCurrentView(view) && isLocal(Uri.parse(url))) saveRoute();
         }
         @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame()) {
+            if (isCurrentView(view) && request.isForMainFrame()) {
                 pageFailed = true;
                 showError("Your workspace is temporarily unavailable.", "Try reopening it. Your saved lessons and notes remain on this device.");
             }
+        }
+        @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            mainRendererGone(view);
+            return true;
         }
     }
 
@@ -371,6 +444,7 @@ public final class MainActivity extends Activity {
         loadingDetail.setText(detail);
         progress.setVisibility(View.VISIBLE);
         retry.setVisibility(View.GONE);
+        retry.setEnabled(true);
         loading.setVisibility(View.VISIBLE);
     }
 
@@ -379,6 +453,7 @@ public final class MainActivity extends Activity {
         loadingDetail.setText(detail);
         progress.setVisibility(View.GONE);
         retry.setVisibility(View.VISIBLE);
+        retry.setEnabled(true);
         loading.setVisibility(View.VISIBLE);
     }
 
@@ -612,7 +687,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (webView != null) {
+        if (isCurrentView(webView)) {
             webView.onResume();
             if (trustedPage()) webView.evaluateJavascript("window.dispatchEvent(new Event('rooted:resume'));", null);
         }
@@ -620,7 +695,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         saveRoute();
-        if (webView != null) {
+        if (isCurrentView(webView)) {
             if (trustedPage()) webView.evaluateJavascript("window.dispatchEvent(new Event('rooted:background'));", null);
             webView.onPause();
         }
@@ -659,11 +734,13 @@ public final class MainActivity extends Activity {
         exportQueue.clear();
         if (currentExport != null) releaseExport(currentExport.reservation);
         currentExport = null;
-        if (webView != null) {
-            webView.removeJavascriptInterface("RootedAndroid");
-            webView.stopLoading();
-            root.removeView(webView);
-            webView.destroy();
+        for (WebView popup : new ArrayList<>(popupViews)) discardPopup(popup);
+        WebView current = webView;
+        webView = null;
+        if (current != null) {
+            current.removeJavascriptInterface("RootedAndroid");
+            current.stopLoading();
+            detachAndDestroy(current);
         }
         io.shutdown();
         super.onDestroy();
