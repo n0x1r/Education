@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 from urllib import request
+from urllib.parse import urlsplit
 
 import websocket
 
@@ -72,8 +73,13 @@ class WebView:
             if message.get('id') != message_id:
                 continue
             result = message.get('result', {})
-            if message.get('error') or result.get('exceptionDetails'):
-                raise JavaScriptUnavailable('A WebView JavaScript check failed')
+            if message.get('error'):
+                detail = str(message['error'].get('message', '')).lower()
+                if 'context' in detail or ('target' in detail and ('closed' in detail or 'navigat' in detail)):
+                    raise JavaScriptUnavailable('The WebView is replacing its page context')
+                raise SmokeError('A WebView protocol check failed')
+            if result.get('exceptionDetails'):
+                raise SmokeError('A WebView JavaScript check failed')
             return result.get('result', {}).get('value')
         raise SmokeError('The WebView did not answer its device check')
 
@@ -92,6 +98,20 @@ def wait_for(description, predicate, deadline):
     raise SmokeError(description + ' did not complete before the device deadline')
 
 
+def committed_target(item):
+    """Wait past about:blank and the one-time token-bearing bootstrap URL."""
+    if item.get('type') != 'page' or not item.get('webSocketDebuggerUrl'):
+        return False
+    try:
+        url = urlsplit(item.get('url', ''))
+        return (url.scheme == 'http' and url.hostname == '127.0.0.1'
+                and url.port is not None and 1 <= url.port <= 65535
+                and url.username is None and url.password is None
+                and url.path == '/' and not url.query)
+    except (ValueError, TypeError):
+        return False
+
+
 def connect_webview(deadline):
     while time.monotonic() < deadline:
         try:
@@ -99,8 +119,7 @@ def connect_webview(deadline):
             adb('forward', f'tcp:{PORT}', f'localabstract:webview_devtools_remote_{pid}')
             with OPENER.open(f'http://127.0.0.1:{PORT}/json/list', timeout=2) as response:
                 targets = json.load(response)
-            target = next((item for item in targets if item.get('type') == 'page'
-                           and item.get('webSocketDebuggerUrl')), None)
+            target = next((item for item in targets if committed_target(item)), None)
             if target:
                 return WebView(target['webSocketDebuggerUrl'], deadline)
         except (OSError, ValueError, IndexError, StopIteration, SmokeError,
@@ -112,13 +131,25 @@ def connect_webview(deadline):
 
 def launch(deadline):
     adb('shell', 'am', 'start', '-n', ACTIVITY)
-    view = connect_webview(deadline)
-    wait_for('Rendered offline course interface', lambda: view.evaluate("""
-        Boolean(document.querySelector('#sidebar .brand') &&
-                document.querySelector('#main h1') &&
-                document.visibilityState === 'visible')
-    """), deadline)
-    return view
+    while time.monotonic() < deadline:
+        view = connect_webview(deadline)
+        try:
+            wait_for('Rendered offline course interface', lambda: view.evaluate("""
+                Boolean(document.querySelector('#sidebar .brand') &&
+                        document.querySelector('#main h1') &&
+                        document.visibilityState === 'visible')
+            """), deadline)
+            return view
+        except (OSError, websocket.WebSocketException):
+            # WebView can replace its provisional DevTools target on the first
+            # navigation. Rediscover it within the same startup deadline. Real
+            # JavaScript exceptions still fail immediately and retain artifacts.
+            try:
+                view.close()
+            except (OSError, websocket.WebSocketException):
+                pass
+            time.sleep(0.25)
+    raise SmokeError('The Android WebView did not finish its initial navigation')
 
 
 def lesson_view(view, lesson_id, deadline):
