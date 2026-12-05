@@ -101,6 +101,15 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          if [ ! -c /dev/kvm ]; then
+            echo 'The runner does not expose the KVM character device.'
+            exit 1
+          fi
+          # udev triggers are asynchronous; update the existing node directly
+          # before the current runner user starts the emulator.
+          sudo chmod a+rw /dev/kvm
+          ls -l /dev/kvm
           test -r /dev/kvm
           test -w /dev/kvm
       - name: Verify offline course and persistent notes on Android 15
