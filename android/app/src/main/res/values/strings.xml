@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rooted</string>
+    <string name="launch_title">Grow your Linux skills.</string>
+    <string name="launch_message">Starting your private learning workspace…</string>
+    <string name="launch_detail">Lessons, review cards and labs work offline.</string>
+    <string name="retry">Try again</string>
+</resources>
